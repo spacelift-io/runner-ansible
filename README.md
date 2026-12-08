@@ -14,7 +14,7 @@ The image is pushed to the `public.ecr.aws/spacelift/runner-ansible` public repo
 
 Altogether we have 4 flavors of the image:
 
-- `runner-ansible:${ANSIBLE_VERSION}` - built on top of `python:3.12-alpine` base image, with `ansible` and `ansible-runner` installed.
+- `runner-ansible:${ANSIBLE_VERSION}` - built on top of `python:3.12-alpine` base image (`python:3.13-alpine` from Ansible 15), with `ansible` and `ansible-runner` installed.
 - `runner-ansible:${ANSIBLE_VERSION}-aws` - built on top of `runner-ansible`, with `boto3` installed.
 - `runner-ansible:${ANSIBLE_VERSION}-gcp` - built on top of `runner-ansible`, with `google-auth` installed.
 - `runner-ansible:${ANSIBLE_VERSION}-azure` - built on top of `runner-ansible`, with `azure-cli` installed.
@@ -73,8 +73,9 @@ docker build -t abc123/runner-ansible:latest .
 ```
 
 To build the `aws` flavor you also need the `amazon.aws` requirement, because the build fails
-without it. `build-matrix/main.go` maps it per ansible major, and `go run ./` in `build-matrix`
-prints the value for every version:
+without it. Ansible 15 and newer also need `--build-arg BASE_IMAGE=python:3.13-alpine`.
+`build-matrix/main.go` maps both per ansible major, and `go run ./` in `build-matrix`
+prints the values for every version:
 
 ```shell
 docker build --target aws --build-arg ANSIBLE_VERSION=14.3 \

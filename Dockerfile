@@ -55,7 +55,7 @@ RUN chmod +x /usr/local/bin/session-manager-plugin && \
     # An ansible major with no entry in the map arrives empty. Fail the build then, rather than
     # ship a collection and an ansible-core that nobody has tested together.
     if [ -z "${AMAZON_AWS_REQUIREMENT}" ]; then \
-      echo "No amazon.aws requirement for ansible ${ANSIBLE_VERSION}. Add the major to amazonAWSVersions in build-matrix/main.go." >&2; \
+      echo "No amazon.aws requirement for ansible ${ANSIBLE_VERSION}. Add the major to ansibleMajors in build-matrix/main.go." >&2; \
       exit 1; \
     fi && \
     /build/install-collection.sh "${AMAZON_AWS_REQUIREMENT}" && \

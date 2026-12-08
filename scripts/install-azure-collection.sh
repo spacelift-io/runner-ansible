@@ -31,8 +31,9 @@ else
   if [[ "$(python -c "print($ANSIBLE_VERSION >= 11.3)")" == "True" ]]; then
     # Ansible 11.3 and higher already includes the azure.azcollection at version 3.2.0 but it does not include the pip requirements.
     # The requirements are also at a different path for this version.
-    sed -i '/azure-iot-hub==2.6.1;platform_machine=="x86_64"/d' /usr/local/lib/python3.12/site-packages/ansible_collections/azure/azcollection/requirements.txt
-    pip install --no-cache-dir -r /usr/local/lib/python3.12/site-packages/ansible_collections/azure/azcollection/requirements.txt
+    requirements="$(python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')/ansible_collections/azure/azcollection/requirements.txt"
+    sed -i '/azure-iot-hub==2.6.1;platform_machine=="x86_64"/d' "$requirements"
+    pip install --no-cache-dir -r "$requirements"
   else
     echo "Ansible version $ANSIBLE_VERSION either does not support ansible galaxy collection installation or the version of the azure collection is already installed."
   fi
