@@ -19,19 +19,36 @@ const (
 	maxSupportedMinor = 5
 )
 
-// amazonAWSVersions maps an Ansible major to the amazon.aws major that suits its ansible-core.
-// Every ansible release bundles a copy of amazon.aws, and each range here holds the major that
-// its ansible bundles. It's a defensible check, because of aws conflicts we've 
-// experienced in the past
-var amazonAWSVersions = map[uint64]string{
-	7:  "amazon.aws:>=9.0.0,<10.0.0",
-	8:  "amazon.aws:>=9.0.0,<10.0.0",
-	9:  "amazon.aws:>=9.0.0,<10.0.0",
-	10: "amazon.aws:>=9.0.0,<10.0.0",
-	11: "amazon.aws:>=10.0.0,<11.0.0",
-	12: "amazon.aws:>=10.0.0,<11.0.0",
-	13: "amazon.aws:>=10.0.0,<11.0.0",
-	14: "amazon.aws:>=11.0.0,<12.0.0",
+type pythonImages struct {
+	base string
+	fips string
+}
+
+var (
+	python312 = pythonImages{base: "python:3.12-alpine", fips: "ghcr.io/spacelift-io/alpine-fips:python-latest"}
+	python313 = pythonImages{base: "python:3.13-alpine", fips: "ghcr.io/spacelift-io/alpine-fips:python313-latest"}
+)
+
+type ansibleMajor struct {
+	// python must satisfy the requires_python of the ansible release on PyPI.
+	python pythonImages
+	// amazonAWS is the amazon.aws major that suits the ansible-core of this major.
+	// Every ansible release bundles a copy of amazon.aws, and each range here holds the major that
+	// its ansible bundles. It's a defensible check, because of aws conflicts we've
+	// experienced in the past
+	amazonAWS string
+}
+
+var ansibleMajors = map[uint64]ansibleMajor{
+	7:  {python: python312, amazonAWS: "amazon.aws:>=9.0.0,<10.0.0"},
+	8:  {python: python312, amazonAWS: "amazon.aws:>=9.0.0,<10.0.0"},
+	9:  {python: python312, amazonAWS: "amazon.aws:>=9.0.0,<10.0.0"},
+	10: {python: python312, amazonAWS: "amazon.aws:>=9.0.0,<10.0.0"},
+	11: {python: python312, amazonAWS: "amazon.aws:>=10.0.0,<11.0.0"},
+	12: {python: python312, amazonAWS: "amazon.aws:>=10.0.0,<11.0.0"},
+	13: {python: python312, amazonAWS: "amazon.aws:>=10.0.0,<11.0.0"},
+	14: {python: python312, amazonAWS: "amazon.aws:>=11.0.0,<12.0.0"},
+	15: {python: python313, amazonAWS: "amazon.aws:>=12.0.0,<13.0.0"},
 }
 
 type ReleaseResponse struct {
@@ -42,6 +59,8 @@ type matrixVersion struct {
 	Ansible        string   `json:"ansible"`
 	AdditionalTags []string `json:"additional_tags"`
 	AmazonAWS      string   `json:"amazon_aws"`
+	BaseImage      string   `json:"base_image"`
+	FIPSBaseImage  string   `json:"fips_base_image"`
 }
 type Matrix []matrixVersion
 
@@ -77,17 +96,17 @@ func main() {
 	fmt.Print(string(output))
 }
 
-// validateMatrix rejects a matrix that holds an ansible version with no amazon.aws requirement.
+// validateMatrix rejects a matrix that holds an ansible version with incomplete build settings.
 func validateMatrix(matrix Matrix) error {
 	var missing []string
 	for _, version := range matrix {
-		if version.AmazonAWS == "" {
+		if version.AmazonAWS == "" || version.BaseImage == "" || version.FIPSBaseImage == "" {
 			missing = append(missing, version.Ansible)
 		}
 	}
 
 	if len(missing) > 0 {
-		return fmt.Errorf("no amazon.aws requirement for ansible %s, add the major to amazonAWSVersions", strings.Join(missing, ", "))
+		return fmt.Errorf("no build settings for ansible %s, add the major to ansibleMajors", strings.Join(missing, ", "))
 	}
 
 	return nil
@@ -150,10 +169,13 @@ func GenerateBuildMatrix(reader io.Reader, minSupportedMajor uint64) Matrix {
 			}
 
 			minorVersionDeduplication[key] = struct{}{}
+			settings := ansibleMajors[version.Major()]
 			matrix = append(matrix, matrixVersion{
 				Ansible:        key,
 				AdditionalTags: additionalTags,
-				AmazonAWS:      amazonAWSVersions[version.Major()],
+				AmazonAWS:      settings.amazonAWS,
+				BaseImage:      settings.python.base,
+				FIPSBaseImage:  settings.python.fips,
 			})
 		}
 	}
