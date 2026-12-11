@@ -3,7 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -36,112 +36,74 @@ func TestGenerateBuildMatrix(t *testing.T) {
 		{
 			Ansible:        "3.6",
 			AdditionalTags: []string{"3", "latest"},
-			AmazonAWS:      "",
 		},
 		{
 			Ansible:        "3.5",
 			AdditionalTags: []string{},
-			AmazonAWS:      "",
 		},
 		{
 			Ansible:        "3.4",
 			AdditionalTags: []string{},
-			AmazonAWS:      "",
 		},
 		{
 			Ansible:        "3.3",
 			AdditionalTags: []string{},
-			AmazonAWS:      "",
 		},
 		{
 			Ansible:        "3.2",
 			AdditionalTags: []string{},
-			AmazonAWS:      "",
 		},
 		{
 			Ansible:        "2.11",
 			AdditionalTags: []string{"2"},
-			AmazonAWS:      "",
 		},
 		{
 			Ansible:        "2.10",
 			AdditionalTags: []string{},
-			AmazonAWS:      "",
 		},
 	}
 	assert.Equal(t, expectedMatrix, matrix)
 }
 
-func newestMappedMajor() uint64 {
-	var newest uint64
-	for major := range ansibleMajors {
-		newest = max(newest, major)
-	}
-	return newest
-}
-
-func TestGenerateBuildMatrix_AnsibleMajors(t *testing.T) {
-	// A major nobody has mapped yet. It comes out empty, and validateMatrix rejects it.
-	unmapped := newestMappedMajor() + 1
-
-	fakePythonVersions := ReleaseResponse{
-		Releases: map[string]any{
-			"10.7.0":                        struct{}{},
-			"13.8.0":                        struct{}{},
-			"14.3.1":                        struct{}{},
-			fmt.Sprintf("%d.0.0", unmapped): struct{}{},
-		},
-	}
-
-	fakeJsonResponse, err := json.Marshal(fakePythonVersions)
+func TestSettingsFor(t *testing.T) {
+	buildFile := `_ansible_version: 15
+_ansible_core_version: 2.22.0
+_python: >=3.13
+amazon.aws: >=12.0.0,<13.0.0
+ansible.netcommon: >=8.0.0,<9.0.0
+azure.azcollection: >=4.2.0,<5.0.0
+google.cloud: >=1.15.0,<2.0.0
+`
+	requirements, err := parseBuildFile(strings.NewReader(buildFile))
 	require.NoError(t, err)
 
-	matrix := GenerateBuildMatrix(bytes.NewReader(fakeJsonResponse), 10)
+	settings, err := settingsFor(15, requirements)
+	require.NoError(t, err)
+	assert.Equal(t, buildSettings{
+		collections: map[string]string{
+			"amazon.aws":         "amazon.aws:>=12.0.0,<13.0.0",
+			"google.cloud":       "google.cloud:>=1.15.0,<2.0.0",
+			"azure.azcollection": "azure.azcollection:>=4.2.0,<5.0.0",
+		},
+		python: pythonImages[1],
+	}, settings)
 
-	expectedSettings := map[string]ansibleMajor{
-		"10.7":                        ansibleMajors[10],
-		"13.8":                        ansibleMajors[13],
-		"14.3":                        ansibleMajors[14],
-		fmt.Sprintf("%d.0", unmapped): {},
-	}
+	settings, err = settingsFor(11, buildRequirements{
+		"_python":            ">=3.11",
+		"amazon.aws":         ">=9.0.0,<10.0.0",
+		"google.cloud":       ">=1.4.0,<2.0.0",
+		"azure.azcollection": ">=3.0.0,<4.0.0",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, buildSettings{
+		collections: map[string]string{
+			"amazon.aws":         "amazon.aws:>=10.0.0,<11.0.0",
+			"google.cloud":       "google.cloud:>=1.4.0,<2.0.0",
+			"azure.azcollection": "azure.azcollection:>=3.0.0,<4.0.0",
+		},
+		python: pythonImages[0],
+	}, settings)
 
-	require.Len(t, matrix, len(expectedSettings))
-	for _, version := range matrix {
-		expected, found := expectedSettings[version.Ansible]
-		require.True(t, found, "unexpected ansible version %s in the matrix", version.Ansible)
-		assert.Equal(t, expected.amazonAWS, version.AmazonAWS, "amazon.aws requirement of ansible %s", version.Ansible)
-		assert.Equal(t, expected.python.base, version.BaseImage, "base image of ansible %s", version.Ansible)
-		assert.Equal(t, expected.python.fips, version.FIPSBaseImage, "fips base image of ansible %s", version.Ansible)
-	}
-
-	assert.Error(t, validateMatrix(matrix), "an unmapped ansible major must fail the matrix job")
-}
-
-// TestAnsibleMajorsCoverSupportedMajors checks that the map holds complete settings for every ansible
-// major from minSupportedMajor up to the newest major the map knows, with no gap in between.
-// A unit test cannot see a new ansible release. A major that appears upstream is caught by
-// validateMatrix instead, which fails the matrix job.
-func TestAnsibleMajorsCoverSupportedMajors(t *testing.T) {
-	newestMajor := newestMappedMajor()
-	require.Greater(t, newestMajor, uint64(minSupportedMajor), "the map must cover more than one ansible major")
-
-	for major := uint64(minSupportedMajor); major <= newestMajor; major++ {
-		settings := ansibleMajors[major]
-		assert.NotEmpty(t, settings.amazonAWS, "ansible %d has no amazon.aws requirement", major)
-		assert.NotEmpty(t, settings.python.base, "ansible %d has no base image", major)
-		assert.NotEmpty(t, settings.python.fips, "ansible %d has no fips base image", major)
-	}
-}
-
-func TestValidateMatrix(t *testing.T) {
-	settings := ansibleMajors[14]
-	complete := Matrix{{Ansible: "14.3", AmazonAWS: settings.amazonAWS, BaseImage: settings.python.base, FIPSBaseImage: settings.python.fips}}
-	assert.NoError(t, validateMatrix(complete))
-
-	// An ansible major nobody has mapped yet reaches the matrix with empty settings.
-	unmapped := Matrix{{Ansible: "16.0"}}
-	err := validateMatrix(unmapped)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "16.0")
-	assert.Contains(t, err.Error(), "ansibleMajors")
+	_, err = settingsFor(16, buildRequirements{"_python": ">=3.99"})
+	assert.ErrorContains(t, err, ">=3.99")
 }

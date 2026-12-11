@@ -69,17 +69,19 @@ Next, build the image using your Docker Hub username to tag it. For example, if 
 is `abc123`, you would use the following command to build the image:
 
 ```shell
-docker build -t abc123/runner-ansible:latest .
+docker build --target base -t abc123/runner-ansible:latest .
 ```
 
-To build the `aws` flavor you also need the `amazon.aws` requirement, because the build fails
-without it. Ansible 15 and newer also need `--build-arg BASE_IMAGE=python:3.13-alpine`.
-`build-matrix/main.go` maps both per ansible major, and `go run ./` in `build-matrix`
-prints the values for every version:
+To build the `aws`, `gcp` or `azure` flavor you also need its collection requirement
+(`AMAZON_AWS_REQUIREMENT`, `GOOGLE_CLOUD_REQUIREMENT` or `AZURE_AZCOLLECTION_REQUIREMENT`), because the
+build fails without it. Ansible 15 and newer also need `--build-arg BASE_IMAGE=python:3.13-alpine`.
+`build-matrix/main.go` reads all of them from each ansible major's build file in
+[ansible-build-data](https://github.com/ansible-community/ansible-build-data), apart from a few
+overrides for older majors. `go run ./` in `build-matrix` prints the values for every version:
 
 ```shell
 docker build --target aws --build-arg ANSIBLE_VERSION=14.3 \
-  --build-arg AMAZON_AWS_REQUIREMENT='amazon.aws:>=11.0.0,<12.0.0' -t abc123/runner-ansible:14.3-aws .
+  --build-arg AMAZON_AWS_REQUIREMENT='amazon.aws:>=11.3.0,<12.0.0' -t abc123/runner-ansible:14.3-aws .
 ```
 
 Once the build has completed, push your changes:

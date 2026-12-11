@@ -27,8 +27,9 @@ FROM ansible AS base
 USER spacelift
 
 FROM ansible AS gcp
+ARG GOOGLE_CLOUD_REQUIREMENT
 RUN pip install --no-cache-dir requests==2.* google-auth==2.* && \
-    /build/install-collection.sh 'google.cloud:>=1.5.1,<2.0.0' &&\
+    /build/install-collection.sh "${GOOGLE_CLOUD_REQUIREMENT}" &&\
     spaceforge --version
 USER spacelift
 
@@ -44,29 +45,22 @@ RUN apk add --no-cache dpkg curl && \
 
 FROM ansible AS aws
 ARG TARGETARCH
-# The amazon.aws requirement for this ansible version. build-matrix/main.go maps it per ansible
-# major and the build workflow passes it here.
 ARG AMAZON_AWS_REQUIREMENT
 COPY --from=ssm-builder /ssm/usr/local/sessionmanagerplugin/bin/session-manager-plugin /usr/local/bin/
 RUN chmod +x /usr/local/bin/session-manager-plugin && \
     # session-manager-plugin requires gcompat on amd64
     if [ "$TARGETARCH" = "amd64" ]; then apk add --no-cache gcompat; fi && \
     pip install --no-cache-dir boto3==1.* &&\
-    # An ansible major with no entry in the map arrives empty. Fail the build then, rather than
-    # ship a collection and an ansible-core that nobody has tested together.
-    if [ -z "${AMAZON_AWS_REQUIREMENT}" ]; then \
-      echo "No amazon.aws requirement for ansible ${ANSIBLE_VERSION}. Add the major to ansibleMajors in build-matrix/main.go." >&2; \
-      exit 1; \
-    fi && \
     /build/install-collection.sh "${AMAZON_AWS_REQUIREMENT}" && \
     spaceforge --version
 USER spacelift
 
 FROM ansible AS azure
+ARG AZURE_AZCOLLECTION_REQUIREMENT
 RUN apk add --virtual=build --no-cache gcc g++ musl-dev linux-headers make cmake python3 py-pip python3-dev openssl-dev build-base &&\
     CFLAGS="-Wno-error=incompatible-pointer-types" CMAKE_POLICY_VERSION_MINIMUM=3.5 pip install uamqp &&\
     # Install azure collection
-    /build/install-azure-collection.sh &&\
+    /build/install-azure-collection.sh "${AZURE_AZCOLLECTION_REQUIREMENT}" &&\
     pip install --no-cache-dir azure-cli==2.* &&\
     spaceforge --version &&\
     # Cleanup package manager cache and remove build deps
