@@ -12,141 +12,84 @@ import (
 
 func TestGenerateBuildMatrix(t *testing.T) {
 	fakePythonVersions := ReleaseResponse{
-		Releases: map[string][]releaseFile{
-			"1.1.0":  nil,
-			"1.1.1":  nil,
-			"2.10.0": nil,
-			"2.11.0": nil,
-			"2.11.2": nil,
-			"3.1.0":  nil,
-			"3.1.1":  nil,
-			"3.2.0":  nil,
-			"3.3.0":  nil,
-			"3.4.0":  nil,
-			"3.5.0":  nil,
-			"3.6.0":  nil,
+		Releases: map[string]any{
+			"1.1.0":  struct{}{},
+			"1.1.1":  struct{}{},
+			"2.10.0": struct{}{},
+			"2.11.0": struct{}{},
+			"2.11.2": struct{}{},
+			"3.1.0":  struct{}{},
+			"3.1.1":  struct{}{},
+			"3.2.0":  struct{}{},
+			"3.3.0":  struct{}{},
+			"3.4.0":  struct{}{},
+			"3.5.0":  struct{}{},
+			"3.6.0":  struct{}{},
 		},
 	}
 
 	fakeJsonResponse, err := json.Marshal(fakePythonVersions)
 	require.NoError(t, err)
 
-	matrix, err := GenerateBuildMatrix(bytes.NewReader(fakeJsonResponse), 2)
-	require.NoError(t, err)
-
-	python := pythonImages[0]
+	matrix := GenerateBuildMatrix(bytes.NewReader(fakeJsonResponse), 2)
 	expectedMatrix := Matrix{
 		{
 			Ansible:        "3.6",
 			AdditionalTags: []string{"3", "latest"},
 			AmazonAWS:      "",
-			BaseImage:      python.base,
-			FIPSBaseImage:  python.fips,
 		},
 		{
 			Ansible:        "3.5",
 			AdditionalTags: []string{},
 			AmazonAWS:      "",
-			BaseImage:      python.base,
-			FIPSBaseImage:  python.fips,
 		},
 		{
 			Ansible:        "3.4",
 			AdditionalTags: []string{},
 			AmazonAWS:      "",
-			BaseImage:      python.base,
-			FIPSBaseImage:  python.fips,
 		},
 		{
 			Ansible:        "3.3",
 			AdditionalTags: []string{},
 			AmazonAWS:      "",
-			BaseImage:      python.base,
-			FIPSBaseImage:  python.fips,
 		},
 		{
 			Ansible:        "3.2",
 			AdditionalTags: []string{},
 			AmazonAWS:      "",
-			BaseImage:      python.base,
-			FIPSBaseImage:  python.fips,
 		},
 		{
 			Ansible:        "2.11",
 			AdditionalTags: []string{"2"},
 			AmazonAWS:      "",
-			BaseImage:      python.base,
-			FIPSBaseImage:  python.fips,
 		},
 		{
 			Ansible:        "2.10",
 			AdditionalTags: []string{},
 			AmazonAWS:      "",
-			BaseImage:      python.base,
-			FIPSBaseImage:  python.fips,
 		},
 	}
 	assert.Equal(t, expectedMatrix, matrix)
 }
 
-func TestGenerateBuildMatrix_PythonImages(t *testing.T) {
-	fakePythonVersions := ReleaseResponse{
-		Releases: map[string][]releaseFile{
-			"10.7.0": {{RequiresPython: ">=3.10"}},
-			"15.1.0": {{RequiresPython: ">=3.13"}},
-		},
-	}
-
-	fakeJsonResponse, err := json.Marshal(fakePythonVersions)
-	require.NoError(t, err)
-
-	matrix, err := GenerateBuildMatrix(bytes.NewReader(fakeJsonResponse), 10)
-	require.NoError(t, err)
-
-	expectedMatrix := Matrix{
-		{
-			Ansible:        "15.1",
-			AdditionalTags: []string{"15", "latest"},
-			BaseImage:      "python:3.13-alpine",
-			FIPSBaseImage:  "ghcr.io/spacelift-io/alpine-fips:python313-latest",
-		},
-		{
-			Ansible:        "10.7",
-			AdditionalTags: []string{"10"},
-			BaseImage:      "python:3.12-alpine",
-			FIPSBaseImage:  "ghcr.io/spacelift-io/alpine-fips:python-latest",
-		},
-	}
-	assert.Equal(t, expectedMatrix, matrix)
-}
-
-func TestGenerateBuildMatrix_NoPythonImage(t *testing.T) {
-	fakePythonVersions := ReleaseResponse{
-		Releases: map[string][]releaseFile{
-			"16.0.0": {{RequiresPython: ">=3.99"}},
-		},
-	}
-
-	fakeJsonResponse, err := json.Marshal(fakePythonVersions)
-	require.NoError(t, err)
-
-	_, err = GenerateBuildMatrix(bytes.NewReader(fakeJsonResponse), 10)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "16.0.0")
-	assert.Contains(t, err.Error(), ">=3.99")
-}
-
-func TestParseAmazonAWSRequirement(t *testing.T) {
+func TestSettingsFor(t *testing.T) {
 	buildFile := `_ansible_version: 15
 _ansible_core_version: 2.22.0
 _python: >=3.13
 amazon.aws: >=12.0.0,<13.0.0
 ansible.netcommon: >=8.0.0,<9.0.0
 `
-	requirement, err := parseAmazonAWSRequirement(strings.NewReader(buildFile))
+	requirements, err := parseBuildFile(strings.NewReader(buildFile))
 	require.NoError(t, err)
-	assert.Equal(t, "amazon.aws:>=12.0.0,<13.0.0", requirement)
 
-	_, err = parseAmazonAWSRequirement(strings.NewReader("_ansible_version: 15\n"))
-	assert.Error(t, err)
+	settings, err := settingsFor(15, requirements)
+	require.NoError(t, err)
+	assert.Equal(t, buildSettings{amazonAWS: "amazon.aws:>=12.0.0,<13.0.0", python: pythonImages[1]}, settings)
+
+	settings, err = settingsFor(11, buildRequirements{"_python": ">=3.11", "amazon.aws": ">=9.0.0,<10.0.0"})
+	require.NoError(t, err)
+	assert.Equal(t, buildSettings{amazonAWS: "amazon.aws:>=10.0.0,<11.0.0", python: pythonImages[0]}, settings)
+
+	_, err = settingsFor(16, buildRequirements{"_python": ">=3.99", "amazon.aws": ">=13.0.0,<14.0.0"})
+	assert.ErrorContains(t, err, ">=3.99")
 }

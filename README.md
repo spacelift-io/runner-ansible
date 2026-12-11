@@ -74,8 +74,7 @@ docker build -t abc123/runner-ansible:latest .
 
 To build the `aws` flavor you also need the `amazon.aws` requirement, because the build fails
 without it. Ansible 15 and newer also need `--build-arg BASE_IMAGE=python:3.13-alpine`.
-`build-matrix/main.go` picks the base image from the Python version each release requires on PyPI,
-and reads the `amazon.aws` requirement from the release's file in
+`build-matrix/main.go` reads both from each ansible major's build file in
 [ansible-build-data](https://github.com/ansible-community/ansible-build-data), apart from a few
 overrides for older majors. `go run ./` in `build-matrix` prints the values for every version:
 
