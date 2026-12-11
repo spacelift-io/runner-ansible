@@ -66,7 +66,9 @@ jobs:
           target: ${{ matrix.target }}
           build-args: |
             ANSIBLE_VERSION=${{ matrix.versions.ansible }}
-            AMAZON_AWS_REQUIREMENT=${{ matrix.versions.amazon_aws }}
+            AMAZON_AWS_REQUIREMENT=${{ matrix.versions.collections['amazon.aws'] }}
+            GOOGLE_CLOUD_REQUIREMENT=${{ matrix.versions.collections['google.cloud'] }}
+            AZURE_AZCOLLECTION_REQUIREMENT=${{ matrix.versions.collections['azure.azcollection'] }}
             BASE_IMAGE=${{ matrix.versions.base_image }}
           platforms: linux/amd64
           outputs: type=docker,dest=/tmp/${{ matrix.versions.ansible }}-${{ matrix.target }}-linux-amd64.tar
@@ -79,7 +81,9 @@ jobs:
           target: ${{ matrix.target }}
           build-args: |
             ANSIBLE_VERSION=${{ matrix.versions.ansible }}
-            AMAZON_AWS_REQUIREMENT=${{ matrix.versions.amazon_aws }}
+            AMAZON_AWS_REQUIREMENT=${{ matrix.versions.collections['amazon.aws'] }}
+            GOOGLE_CLOUD_REQUIREMENT=${{ matrix.versions.collections['google.cloud'] }}
+            AZURE_AZCOLLECTION_REQUIREMENT=${{ matrix.versions.collections['azure.azcollection'] }}
             BASE_IMAGE=${{ matrix.versions.base_image }}
           platforms: linux/arm64
           outputs: type=docker,dest=/tmp/${{ matrix.versions.ansible }}-${{ matrix.target }}-linux-arm64.tar
@@ -92,7 +96,9 @@ jobs:
           target: ${{ matrix.target }}
           build-args: |
             ANSIBLE_VERSION=${{ matrix.versions.ansible }}
-            AMAZON_AWS_REQUIREMENT=${{ matrix.versions.amazon_aws }}
+            AMAZON_AWS_REQUIREMENT=${{ matrix.versions.collections['amazon.aws'] }}
+            GOOGLE_CLOUD_REQUIREMENT=${{ matrix.versions.collections['google.cloud'] }}
+            AZURE_AZCOLLECTION_REQUIREMENT=${{ matrix.versions.collections['azure.azcollection'] }}
             BASE_IMAGE=${{ matrix.versions.fips_base_image }}
           platforms: linux/amd64
           outputs: type=docker,dest=/tmp/${{ matrix.versions.ansible }}-${{ matrix.target }}-linux-amd64-fips.tar
@@ -105,7 +111,9 @@ jobs:
           target: ${{ matrix.target }}
           build-args: |
             ANSIBLE_VERSION=${{ matrix.versions.ansible }}
-            AMAZON_AWS_REQUIREMENT=${{ matrix.versions.amazon_aws }}
+            AMAZON_AWS_REQUIREMENT=${{ matrix.versions.collections['amazon.aws'] }}
+            GOOGLE_CLOUD_REQUIREMENT=${{ matrix.versions.collections['google.cloud'] }}
+            AZURE_AZCOLLECTION_REQUIREMENT=${{ matrix.versions.collections['azure.azcollection'] }}
             BASE_IMAGE=${{ matrix.versions.fips_base_image }}
           platforms: linux/arm64
           outputs: type=docker,dest=/tmp/${{ matrix.versions.ansible }}-${{ matrix.target }}-linux-arm64-fips.tar

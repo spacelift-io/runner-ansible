@@ -3,7 +3,6 @@ package main
 import (
 	"bufio"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -39,17 +38,20 @@ const ansibleBuildFileURL = "https://raw.githubusercontent.com/ansible-community
 // buildRequirements maps a name in an ansible build file, such as "_python" or "amazon.aws", to its version range.
 type buildRequirements map[string]string
 
+// collections are the collections the image flavors install, by their names in the build files.
+var collections = []string{"amazon.aws", "google.cloud", "azure.azcollection"}
+
 // buildFileOverrides replaces ranges from the build files. Removing an entry changes what that major's images ship.
 var buildFileOverrides = map[uint64]buildRequirements{
-	8:  {"amazon.aws": ">=9.0.0,<10.0.0"},
-	9:  {"amazon.aws": ">=9.0.0,<10.0.0"},
-	10: {"amazon.aws": ">=9.0.0,<10.0.0"},
+	8:  {"amazon.aws": ">=9.0.0,<10.0.0", "google.cloud": ">=1.5.1,<2.0.0", "azure.azcollection": ">=3.2.0,<4.0.0"},
+	9:  {"amazon.aws": ">=9.0.0,<10.0.0", "google.cloud": ">=1.5.1,<2.0.0", "azure.azcollection": ">=3.2.0,<4.0.0"},
+	10: {"amazon.aws": ">=9.0.0,<10.0.0", "google.cloud": ">=1.5.1,<2.0.0", "azure.azcollection": ">=3.2.0,<4.0.0"},
 	11: {"amazon.aws": ">=10.0.0,<11.0.0"},
 }
 
 type buildSettings struct {
-	amazonAWS string
-	python    pythonImage
+	collections map[string]string
+	python      pythonImage
 }
 
 type ReleaseResponse struct {
@@ -57,11 +59,11 @@ type ReleaseResponse struct {
 }
 
 type matrixVersion struct {
-	Ansible        string   `json:"ansible"`
-	AdditionalTags []string `json:"additional_tags"`
-	AmazonAWS      string   `json:"amazon_aws"`
-	BaseImage      string   `json:"base_image"`
-	FIPSBaseImage  string   `json:"fips_base_image"`
+	Ansible        string            `json:"ansible"`
+	AdditionalTags []string          `json:"additional_tags"`
+	Collections    map[string]string `json:"collections"`
+	BaseImage      string            `json:"base_image"`
+	FIPSBaseImage  string            `json:"fips_base_image"`
 }
 type Matrix []matrixVersion
 
@@ -112,7 +114,7 @@ func setBuildSettings(matrix Matrix) error {
 			}
 			settingsByMajor[major] = settings
 		}
-		matrix[i].AmazonAWS = settings.amazonAWS
+		matrix[i].Collections = settings.collections
 		matrix[i].BaseImage = settings.python.base
 		matrix[i].FIPSBaseImage = settings.python.fips
 	}
@@ -149,17 +151,21 @@ func parseBuildFile(buildFile io.Reader) (buildRequirements, error) {
 func settingsFor(major uint64, requirements buildRequirements) (buildSettings, error) {
 	maps.Copy(requirements, buildFileOverrides[major])
 
-	amazonAWS, found := requirements["amazon.aws"]
-	if !found {
-		return buildSettings{}, errors.New("no amazon.aws requirement")
-	}
-
 	python, err := oldestPythonFor(requirements["_python"])
 	if err != nil {
 		return buildSettings{}, err
 	}
 
-	return buildSettings{amazonAWS: "amazon.aws:" + amazonAWS, python: python}, nil
+	settings := buildSettings{collections: map[string]string{}, python: python}
+	for _, name := range collections {
+		versions, found := requirements[name]
+		if !found {
+			return buildSettings{}, fmt.Errorf("no %s requirement", name)
+		}
+		settings.collections[name] = name + ":" + versions
+	}
+
+	return settings, nil
 }
 
 func oldestPythonFor(requirement string) (pythonImage, error) {

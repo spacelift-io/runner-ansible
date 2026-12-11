@@ -36,37 +36,30 @@ func TestGenerateBuildMatrix(t *testing.T) {
 		{
 			Ansible:        "3.6",
 			AdditionalTags: []string{"3", "latest"},
-			AmazonAWS:      "",
 		},
 		{
 			Ansible:        "3.5",
 			AdditionalTags: []string{},
-			AmazonAWS:      "",
 		},
 		{
 			Ansible:        "3.4",
 			AdditionalTags: []string{},
-			AmazonAWS:      "",
 		},
 		{
 			Ansible:        "3.3",
 			AdditionalTags: []string{},
-			AmazonAWS:      "",
 		},
 		{
 			Ansible:        "3.2",
 			AdditionalTags: []string{},
-			AmazonAWS:      "",
 		},
 		{
 			Ansible:        "2.11",
 			AdditionalTags: []string{"2"},
-			AmazonAWS:      "",
 		},
 		{
 			Ansible:        "2.10",
 			AdditionalTags: []string{},
-			AmazonAWS:      "",
 		},
 	}
 	assert.Equal(t, expectedMatrix, matrix)
@@ -78,18 +71,39 @@ _ansible_core_version: 2.22.0
 _python: >=3.13
 amazon.aws: >=12.0.0,<13.0.0
 ansible.netcommon: >=8.0.0,<9.0.0
+azure.azcollection: >=4.2.0,<5.0.0
+google.cloud: >=1.15.0,<2.0.0
 `
 	requirements, err := parseBuildFile(strings.NewReader(buildFile))
 	require.NoError(t, err)
 
 	settings, err := settingsFor(15, requirements)
 	require.NoError(t, err)
-	assert.Equal(t, buildSettings{amazonAWS: "amazon.aws:>=12.0.0,<13.0.0", python: pythonImages[1]}, settings)
+	assert.Equal(t, buildSettings{
+		collections: map[string]string{
+			"amazon.aws":         "amazon.aws:>=12.0.0,<13.0.0",
+			"google.cloud":       "google.cloud:>=1.15.0,<2.0.0",
+			"azure.azcollection": "azure.azcollection:>=4.2.0,<5.0.0",
+		},
+		python: pythonImages[1],
+	}, settings)
 
-	settings, err = settingsFor(11, buildRequirements{"_python": ">=3.11", "amazon.aws": ">=9.0.0,<10.0.0"})
+	settings, err = settingsFor(11, buildRequirements{
+		"_python":            ">=3.11",
+		"amazon.aws":         ">=9.0.0,<10.0.0",
+		"google.cloud":       ">=1.4.0,<2.0.0",
+		"azure.azcollection": ">=3.0.0,<4.0.0",
+	})
 	require.NoError(t, err)
-	assert.Equal(t, buildSettings{amazonAWS: "amazon.aws:>=10.0.0,<11.0.0", python: pythonImages[0]}, settings)
+	assert.Equal(t, buildSettings{
+		collections: map[string]string{
+			"amazon.aws":         "amazon.aws:>=10.0.0,<11.0.0",
+			"google.cloud":       "google.cloud:>=1.4.0,<2.0.0",
+			"azure.azcollection": "azure.azcollection:>=3.0.0,<4.0.0",
+		},
+		python: pythonImages[0],
+	}, settings)
 
-	_, err = settingsFor(16, buildRequirements{"_python": ">=3.99", "amazon.aws": ">=13.0.0,<14.0.0"})
+	_, err = settingsFor(16, buildRequirements{"_python": ">=3.99"})
 	assert.ErrorContains(t, err, ">=3.99")
 }
