@@ -69,7 +69,7 @@ Next, build the image using your Docker Hub username to tag it. For example, if 
 is `abc123`, you would use the following command to build the image:
 
 ```shell
-docker build -t abc123/runner-ansible:latest .
+docker build --target base -t abc123/runner-ansible:latest .
 ```
 
 To build the `aws`, `gcp` or `azure` flavor you also need its collection requirement

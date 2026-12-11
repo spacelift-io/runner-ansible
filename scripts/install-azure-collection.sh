@@ -20,7 +20,7 @@ if [ "$(python -c "print($ANSIBLE_VERSION > 7.7)")" = "True" ]; then
 
   # Install the requirements for the azure collection
   # this is a documented required step for the azure collection
-  pip install --no-cache-dir -r "$requirements"
+  pip install --no-cache-dir -r "$requirements" || exit 1
 
   # Reset ansible permissions after installing newer collections
   rm -rf /ansible
