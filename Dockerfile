@@ -52,10 +52,8 @@ RUN chmod +x /usr/local/bin/session-manager-plugin && \
     # session-manager-plugin requires gcompat on amd64
     if [ "$TARGETARCH" = "amd64" ]; then apk add --no-cache gcompat; fi && \
     pip install --no-cache-dir boto3==1.* &&\
-    # An ansible major with no entry in the map arrives empty. Fail the build then, rather than
-    # ship a collection and an ansible-core that nobody has tested together.
     if [ -z "${AMAZON_AWS_REQUIREMENT}" ]; then \
-      echo "No amazon.aws requirement for ansible ${ANSIBLE_VERSION}. Add the major to ansibleMajors in build-matrix/main.go." >&2; \
+      echo "No amazon.aws requirement for ansible ${ANSIBLE_VERSION}. go run ./ in build-matrix prints it." >&2; \
       exit 1; \
     fi && \
     /build/install-collection.sh "${AMAZON_AWS_REQUIREMENT}" && \

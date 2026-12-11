@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -19,40 +21,34 @@ const (
 	maxSupportedMinor = 5
 )
 
-type pythonImages struct {
-	base string
-	fips string
+type pythonImage struct {
+	version string
+	base    string
+	fips    string
 }
 
-var (
-	python312 = pythonImages{base: "python:3.12-alpine", fips: "ghcr.io/spacelift-io/alpine-fips:python-latest"}
-	python313 = pythonImages{base: "python:3.13-alpine", fips: "ghcr.io/spacelift-io/alpine-fips:python313-latest"}
-)
-
-type ansibleMajor struct {
-	// python must satisfy the requires_python of the ansible release on PyPI.
-	python pythonImages
-	// amazonAWS is the amazon.aws major that suits the ansible-core of this major.
-	// Every ansible release bundles a copy of amazon.aws, and each range here holds the major that
-	// its ansible bundles. It's a defensible check, because of aws conflicts we've
-	// experienced in the past
-	amazonAWS string
+var pythonImages = []pythonImage{
+	{version: "3.12", base: "python:3.12-alpine", fips: "ghcr.io/spacelift-io/alpine-fips:python-latest"},
+	{version: "3.13", base: "python:3.13-alpine", fips: "ghcr.io/spacelift-io/alpine-fips:python313-latest"},
 }
 
-var ansibleMajors = map[uint64]ansibleMajor{
-	7:  {python: python312, amazonAWS: "amazon.aws:>=9.0.0,<10.0.0"},
-	8:  {python: python312, amazonAWS: "amazon.aws:>=9.0.0,<10.0.0"},
-	9:  {python: python312, amazonAWS: "amazon.aws:>=9.0.0,<10.0.0"},
-	10: {python: python312, amazonAWS: "amazon.aws:>=9.0.0,<10.0.0"},
-	11: {python: python312, amazonAWS: "amazon.aws:>=10.0.0,<11.0.0"},
-	12: {python: python312, amazonAWS: "amazon.aws:>=10.0.0,<11.0.0"},
-	13: {python: python312, amazonAWS: "amazon.aws:>=10.0.0,<11.0.0"},
-	14: {python: python312, amazonAWS: "amazon.aws:>=11.0.0,<12.0.0"},
-	15: {python: python313, amazonAWS: "amazon.aws:>=12.0.0,<13.0.0"},
+// amazonAWSOverrides holds the majors whose images ship a newer amazon.aws than their ansible release
+// bundles. Removing an entry downgrades amazon.aws in that major's images.
+var amazonAWSOverrides = map[uint64]string{
+	8:  "amazon.aws:>=9.0.0,<10.0.0",
+	9:  "amazon.aws:>=9.0.0,<10.0.0",
+	10: "amazon.aws:>=9.0.0,<10.0.0",
+	11: "amazon.aws:>=10.0.0,<11.0.0",
 }
+
+const ansibleBuildFileURL = "https://raw.githubusercontent.com/ansible-community/ansible-build-data/main/%d/ansible-%d.build"
 
 type ReleaseResponse struct {
-	Releases map[string]any `json:"releases"`
+	Releases map[string][]releaseFile `json:"releases"`
+}
+
+type releaseFile struct {
+	RequiresPython string `json:"requires_python"`
 }
 
 type matrixVersion struct {
@@ -84,8 +80,11 @@ func main() {
 		log.Fatal(err)
 	}
 
-	matrixOutput := GenerateBuildMatrix(resp.Body, minSupportedMajor)
-	if err := validateMatrix(matrixOutput); err != nil {
+	matrixOutput, err := GenerateBuildMatrix(resp.Body, minSupportedMajor)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := setAmazonAWSRequirements(matrixOutput); err != nil {
 		log.Fatal(err)
 	}
 
@@ -96,26 +95,78 @@ func main() {
 	fmt.Print(string(output))
 }
 
-// validateMatrix rejects a matrix that holds an ansible version with incomplete build settings.
-func validateMatrix(matrix Matrix) error {
-	var missing []string
-	for _, version := range matrix {
-		if version.AmazonAWS == "" || version.BaseImage == "" || version.FIPSBaseImage == "" {
-			missing = append(missing, version.Ansible)
+func setAmazonAWSRequirements(matrix Matrix) error {
+	requirements := map[uint64]string{}
+	for i, version := range matrix {
+		major := semver.MustParse(version.Ansible).Major()
+		if _, found := requirements[major]; !found {
+			requirement, err := amazonAWSRequirement(major)
+			if err != nil {
+				return fmt.Errorf("amazon.aws requirement of ansible %s: %w", version.Ansible, err)
+			}
+			requirements[major] = requirement
 		}
-	}
-
-	if len(missing) > 0 {
-		return fmt.Errorf("no build settings for ansible %s, add the major to ansibleMajors", strings.Join(missing, ", "))
+		matrix[i].AmazonAWS = requirements[major]
 	}
 
 	return nil
 }
 
-func GenerateBuildMatrix(reader io.Reader, minSupportedMajor uint64) Matrix {
+func amazonAWSRequirement(major uint64) (string, error) {
+	if requirement, found := amazonAWSOverrides[major]; found {
+		return requirement, nil
+	}
+
+	resp, err := http.Get(fmt.Sprintf(ansibleBuildFileURL, major, major))
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("get %s: %s", resp.Request.URL, resp.Status)
+	}
+
+	return parseAmazonAWSRequirement(resp.Body)
+}
+
+func parseAmazonAWSRequirement(buildFile io.Reader) (string, error) {
+	scanner := bufio.NewScanner(buildFile)
+	for scanner.Scan() {
+		if versions, found := strings.CutPrefix(scanner.Text(), "amazon.aws:"); found {
+			return "amazon.aws:" + strings.TrimSpace(versions), nil
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return "", err
+	}
+
+	return "", errors.New("the ansible build file has no amazon.aws entry")
+}
+
+func oldestPythonFor(requiresPython string) (pythonImage, error) {
+	if requiresPython == "" {
+		return pythonImages[0], nil
+	}
+
+	constraint, err := semver.NewConstraint(requiresPython)
+	if err != nil {
+		return pythonImage{}, fmt.Errorf("parse requires_python %q: %w", requiresPython, err)
+	}
+
+	for _, python := range pythonImages {
+		if constraint.Check(semver.MustParse(python.version)) {
+			return python, nil
+		}
+	}
+
+	return pythonImage{}, fmt.Errorf("no image in pythonImages satisfies requires_python %q", requiresPython)
+}
+
+func GenerateBuildMatrix(reader io.Reader, minSupportedMajor uint64) (Matrix, error) {
 	releases := ReleaseResponse{}
 	if err := json.NewDecoder(reader).Decode(&releases); err != nil {
-		log.Fatal(err)
+		return nil, err
 	}
 
 	var versions []*semver.Version
@@ -169,16 +220,22 @@ func GenerateBuildMatrix(reader io.Reader, minSupportedMajor uint64) Matrix {
 			}
 
 			minorVersionDeduplication[key] = struct{}{}
-			settings := ansibleMajors[version.Major()]
+			var requiresPython string
+			if files := releases.Releases[version.Original()]; len(files) > 0 {
+				requiresPython = files[0].RequiresPython
+			}
+			python, err := oldestPythonFor(requiresPython)
+			if err != nil {
+				return nil, fmt.Errorf("ansible %s: %w", version.Original(), err)
+			}
 			matrix = append(matrix, matrixVersion{
 				Ansible:        key,
 				AdditionalTags: additionalTags,
-				AmazonAWS:      settings.amazonAWS,
-				BaseImage:      settings.python.base,
-				FIPSBaseImage:  settings.python.fips,
+				BaseImage:      python.base,
+				FIPSBaseImage:  python.fips,
 			})
 		}
 	}
 
-	return matrix
+	return matrix, nil
 }
